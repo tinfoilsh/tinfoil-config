@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json/jsontext"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -160,5 +161,35 @@ func TestToJSONRefusesWhatItWouldHaveToInterpret(t *testing.T) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestToJSONStatesScopedAuthAsWritten(t *testing.T) {
+	fullYAML, fullJSON := fullConfig(t)
+	const port = "  upstream-port: 8080\n"
+	if !strings.Contains(fullYAML, port) || !strings.Contains(fullJSON, `"shim":{`) || !strings.Contains(fullJSON, `"upstream-port":8080`) {
+		t.Fatal("test config lacks the shim members this test extends")
+	}
+	for _, value := range []string{"true", "false"} {
+		got, err := yamlconfig.ToJSON([]byte(strings.Replace(fullYAML, port, port+"  authenticated: true\n  scoped-auth: "+value+"\n", 1)), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Replace(fullJSON, `"shim":{`, `"shim":{"authenticated":true,`, 1)
+		want = strings.Replace(want, `"upstream-port":8080`, `"scoped-auth":`+value+`,"upstream-port":8080`, 1)
+		if string(got) != want {
+			t.Fatalf("JSON form:\n%s\nwant:\n%s", got, want)
+		}
+		config, err := Decode(got, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(config.ShimCfg.ScopedAuth) != value {
+			t.Fatalf("scoped-auth read back as %t, want %s", config.ShimCfg.ScopedAuth, value)
+		}
+	}
+	_, err := yamlconfig.ToJSON([]byte(strings.Replace(fullYAML, port, port+"  scoped-auth: true\n", 1)), Options{})
+	if err == nil || !strings.Contains(err.Error(), "scoped-auth requires authenticated") {
+		t.Fatalf("error = %v, want scoped-auth refused without authentication", err)
 	}
 }

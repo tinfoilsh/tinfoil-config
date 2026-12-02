@@ -107,3 +107,42 @@ func TestJSONProvenancePinsACommitAndAnExactRef(t *testing.T) {
 		})
 	}
 }
+
+func TestScopedAuthRequiresAuthentication(t *testing.T) {
+	canonical := fullJSON(t)
+	replace := func(config, old, new string) string {
+		if !strings.Contains(config, old) {
+			t.Fatalf("test config lacks %q", old)
+		}
+		return strings.Replace(config, old, new, 1)
+	}
+	scoped := replace(canonical, `"upstream-port":8080`, `"scoped-auth":true,"upstream-port":8080`)
+	for name, test := range map[string]struct {
+		config string
+		scoped bool
+		want   string
+	}{
+		"unset":                  {config: canonical},
+		"turned off":             {config: replace(canonical, `"upstream-port":8080`, `"scoped-auth":false,"upstream-port":8080`)},
+		"authenticated":          {config: replace(scoped, `"shim":{`, `"shim":{"authenticated":true,`), scoped: true},
+		"without authentication": {config: scoped, want: "scoped-auth requires authenticated"},
+		"authentication off":     {config: replace(scoped, `"shim":{`, `"shim":{"authenticated":false,`), want: "scoped-auth requires authenticated"},
+		"not a boolean":          {config: replace(canonical, `"upstream-port":8080`, `"scoped-auth":"true","upstream-port":8080`), want: "scoped-auth"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config, err := Decode([]byte(test.config), Options{})
+			if test.want != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("error = %v, want %q", err, test.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if config.ShimCfg.ScopedAuth != test.scoped {
+				t.Fatalf("scoped-auth = %t, want %t", config.ShimCfg.ScopedAuth, test.scoped)
+			}
+		})
+	}
+}
