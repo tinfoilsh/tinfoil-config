@@ -24,6 +24,7 @@ type ShimConfig struct {
 	ATC                    string        `yaml:"atc" default:"https://atc.tinfoil.sh" json:"atc"`
 	Authenticated          bool          `yaml:"authenticated" default:"false" json:"authenticated"`
 	AuthenticatedEndpoints *[]string     `yaml:"authenticated-endpoints" json:"authenticated-endpoints"`
+	ScopedAuth             bool          `yaml:"scoped-auth" default:"false" json:"scoped-auth"`
 	RateLimit              float64       `yaml:"rate-limit" json:"rate-limit"`
 	RateBurst              int           `yaml:"rate-burst" json:"rate-burst"`
 	DrainConnections       bool          `yaml:"drain_connections" default:"false" json:"drain_connections"`
@@ -58,6 +59,9 @@ func (c *ShimConfig) Validate() error {
 	}
 	if c.TLSWildcard && c.TLSChallengeMode != "dns" {
 		return fmt.Errorf("tls-wildcard requires tls-challenge: dns (wildcard certs cannot use %s challenge)", c.TLSChallengeMode)
+	}
+	if c.ScopedAuth && !c.Authenticated {
+		return fmt.Errorf("scoped-auth requires authenticated: true")
 	}
 	return nil
 }
