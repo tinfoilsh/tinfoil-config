@@ -508,6 +508,11 @@ func validateContainerProvenance(index int, provenance *Provenance) error {
 	return nil
 }
 
+// addableCapabilities are the capabilities a container may add. With SETUID,
+// SETGID and KILL a container's root process can run each of its workers
+// under a user id of its own and end them.
+var addableCapabilities = []string{"IPC_LOCK", "NET_BIND_SERVICE", "SYS_NICE", "SETUID", "SETGID", "KILL"}
+
 func validateContainerPolicy(index int, container *Container, availableGPUs int, volumes map[string]bool, options Options) error {
 	if container.CVMAdmin {
 		if !slices.Contains([]string{"", "0", "0:0", "root", "root:root"}, container.User) {
@@ -563,7 +568,7 @@ func validateContainerPolicy(index int, container *Container, availableGPUs int,
 		}
 	}
 	for capabilityIndex, capability := range container.CapAdd {
-		if !slices.Contains([]string{"IPC_LOCK", "NET_BIND_SERVICE", "SYS_NICE"}, capability) {
+		if !slices.Contains(addableCapabilities, capability) {
 			return fmt.Errorf("containers[%d].cap_add[%d] capability %q is unsupported", index, capabilityIndex, capability)
 		}
 	}

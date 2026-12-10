@@ -208,6 +208,38 @@ func TestCVMAdminPolicy(t *testing.T) {
 	}
 }
 
+func TestContainerCapabilities(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		add  string
+		want string
+	}{
+		{name: "worker user ids", add: "[SETUID, SETGID, KILL]"},
+		{name: "every capability a container may add", add: "[IPC_LOCK, NET_BIND_SERVICE, SYS_NICE, SETUID, SETGID, KILL]"},
+		{name: "administration", add: "[SYS_ADMIN]", want: `capability "SYS_ADMIN" is unsupported`},
+		{name: "other processes' memory", add: "[SETUID, SYS_PTRACE]", want: `cap_add[1] capability "SYS_PTRACE" is unsupported`},
+		{name: "files of any owner", add: "[DAC_OVERRIDE]", want: `capability "DAC_OVERRIDE" is unsupported`},
+		{name: "capabilities of other processes", add: "[SETPCAP]", want: `capability "SETPCAP" is unsupported`},
+		{name: "another spelling", add: "[CAP_SETUID]", want: `capability "CAP_SETUID" is unsupported`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, err := yamlconfig.Decode([]byte(validConfig+"    user: '0:0'\n    cap_add: "+test.add+"\n"), Options{})
+			if test.want != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("error = %v, want substring %q", err, test.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := "[" + strings.Join(cfg.Containers[0].CapAdd, ", ") + "]"; got != test.add {
+				t.Fatalf("cap_add = %s, want %s", got, test.add)
+			}
+		})
+	}
+}
+
 func TestDecodeValidatesModelAccess(t *testing.T) {
 	const ref = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_4096_0eefa619-50b7-588f-a072-d405fb439d36"
 	base := strings.Replace(validConfig,
