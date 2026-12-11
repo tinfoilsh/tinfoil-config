@@ -141,6 +141,9 @@
 					"name": {
 						"type": "string"
 					},
+					"nested": {
+						"type": "boolean"
+					},
 					"networks": {
 						"items": {
 							"type": "string"
