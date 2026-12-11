@@ -513,10 +513,18 @@ func validateContainerProvenance(index int, provenance *Provenance) error {
 // under a user id of its own and end them.
 var addableCapabilities = []string{"IPC_LOCK", "NET_BIND_SERVICE", "SYS_NICE", "SETUID", "SETGID", "KILL"}
 
+// rootUsers are the ways a container's user names root.
+var rootUsers = []string{"", "0", "0:0", "root", "root:root"}
+
 func validateContainerPolicy(index int, container *Container, availableGPUs int, volumes map[string]bool, options Options) error {
 	if container.CVMAdmin {
-		if !slices.Contains([]string{"", "0", "0:0", "root", "root:root"}, container.User) {
+		if !slices.Contains(rootUsers, container.User) {
 			return fmt.Errorf("containers[%d].cvm_admin requires root user", index)
+		}
+	}
+	if container.Nested {
+		if err := validateNested(index, container); err != nil {
+			return err
 		}
 	}
 	if container.SealRegister {
@@ -570,6 +578,32 @@ func validateContainerPolicy(index int, container *Container, availableGPUs int,
 	for capabilityIndex, capability := range container.CapAdd {
 		if !slices.Contains(addableCapabilities, capability) {
 			return fmt.Errorf("containers[%d].cap_add[%d] capability %q is unsupported", index, capabilityIndex, capability)
+		}
+	}
+	return nil
+}
+
+// validateNested holds a nested container to what its user namespace
+// supports. Its root holds every capability over the container's own
+// namespaces, so there is none to add. The register and persistent volumes
+// belong to user ids of the CVM, which the container's root is not, and GPUs
+// are not offered to it.
+func validateNested(index int, container *Container) error {
+	if !slices.Contains(rootUsers, container.User) {
+		return fmt.Errorf("containers[%d].nested requires root user", index)
+	}
+	for _, excluded := range []struct {
+		field string
+		set   bool
+	}{
+		{"cvm_admin", container.CVMAdmin},
+		{"seal_register", container.SealRegister},
+		{"cap_add", len(container.CapAdd) != 0},
+		{"persistent_volumes", len(container.PersistentVolumes) != 0},
+		{"runtime", container.Runtime != ""},
+	} {
+		if excluded.set {
+			return fmt.Errorf("containers[%d].nested does not combine with %s", index, excluded.field)
 		}
 	}
 	return nil

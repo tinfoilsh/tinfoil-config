@@ -208,6 +208,46 @@ func TestCVMAdminPolicy(t *testing.T) {
 	}
 }
 
+func TestNestedPolicy(t *testing.T) {
+	nested := validConfig + "    nested: true\n"
+	for _, test := range []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{name: "nested", yaml: nested},
+		{name: "explicit root", yaml: nested + "    user: '0:0'\n"},
+		{name: "writable root with a tmpfs and a named volume", yaml: nested + "    read_only: false\n    tmpfs: {/scratch: ''}\n    volumes: [cache:/cache]\n"},
+		{name: "non root", yaml: nested + "    user: '1000'\n", want: "nested requires root user"},
+		{name: "admin as well", yaml: nested + "    cvm_admin: true\n", want: "nested does not combine with cvm_admin"},
+		{name: "added capability", yaml: nested + "    cap_add: [SYS_NICE]\n", want: "nested does not combine with cap_add"},
+		{name: "register", yaml: nested + "    user: '0'\n    seal_register: true\n", want: "nested does not combine with seal_register"},
+		{name: "persistent volume", yaml: nested + "    persistent_volumes: [workspace:/workspace]\nvolumes:\n  - name: workspace\n", want: "nested does not combine with persistent_volumes"},
+		{name: "GPU", yaml: nested + "    runtime: nvidia\n    gpus: all\ngpus: 1\n", want: "nested does not combine with runtime"},
+		{name: "invalid flag", yaml: strings.Replace(nested, "nested: true", "nested: invalid", 1), want: "cannot unmarshal"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, err := yamlconfig.Decode([]byte(test.yaml), Options{})
+			if test.want != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("error = %v, want substring %q", err, test.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !cfg.Containers[0].Nested {
+				t.Fatal("nested lost during decode")
+			}
+		})
+	}
+	cfg, err := yamlconfig.Decode([]byte(validConfig), Options{})
+	if err != nil || cfg.Containers[0].Nested {
+		t.Fatalf("ordinary config became nested: cfg=%+v err=%v", cfg, err)
+	}
+}
+
 func TestContainerCapabilities(t *testing.T) {
 	for _, test := range []struct {
 		name string
