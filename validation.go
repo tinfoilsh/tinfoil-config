@@ -46,6 +46,10 @@ var reservedHostPorts = map[int]string{
 	ReservedDebugHostPort: "the debug toolbox",
 }
 
+// dockerNetworkNames are networks and network modes that Docker defines
+// itself, so a declared network cannot be created under one of them.
+var dockerNetworkNames = []string{"bridge", "default", "host", "none"}
+
 var (
 	validEgressModes       = []string{"closed", "allowlist", "open"}
 	networkNamePattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
@@ -699,6 +703,9 @@ func validateNetworkEntry(name string, spec *NetworkSpec) error {
 	}
 	if name == reservedShimNetworkName {
 		return fmt.Errorf("name %q is reserved", reservedShimNetworkName)
+	}
+	if slices.Contains(dockerNetworkNames, name) {
+		return fmt.Errorf("name %q is reserved", name)
 	}
 	if len(name) > maxBridgeNameLen {
 		return fmt.Errorf("name exceeds %d-char interface-name limit", maxBridgeNameLen)
