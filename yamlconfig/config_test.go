@@ -107,6 +107,22 @@ func TestDecodeValidation(t *testing.T) {
 	}
 }
 
+func TestDockerNetworkNamesAreReserved(t *testing.T) {
+	for _, name := range []string{"bridge", "default", "host", "none"} {
+		t.Run(name, func(t *testing.T) {
+			data := strings.NewReplacer(
+				"  app:\n    egress: closed", "  "+name+":\n    egress: closed",
+				"networks: [app]", "networks: ["+name+"]",
+			).Replace(validConfig)
+			_, err := yamlconfig.Decode([]byte(data), Options{})
+			want := fmt.Sprintf("name %q is reserved", name)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %v, want substring %q", err, want)
+			}
+		})
+	}
+}
+
 func TestDecodeSetsDefaults(t *testing.T) {
 	config, err := yamlconfig.Decode([]byte(validConfig), Options{})
 	if err != nil {
