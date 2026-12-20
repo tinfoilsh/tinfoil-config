@@ -122,12 +122,22 @@ storage.
 ## Direct SSH
 
 Direct SSH requires `cvm-network.inbound-ports` to include 22 and one container
-publishing guest port 22 on an attached network. For example, `ports: ["22:2223"]`
+publishing guest port 22, on an attached network before cvm-version
+0.15.11-rc.1 (`VsockNetworkMinVersion`). For example, `ports: ["22:2223"]`
 exposes a non-root SSH server listening on container port 2223. It does not grant
 `cvm_admin` or change the container's user or privileges. The existing
 `AdminSSH(cfg)` helper returns that mapping, or nil when none is enabled; its
-name is retained for compatibility. Other published ports remain private, and
-the debug toolbox suppresses the production SSH mapping.
+name is retained for compatibility. Other published ports remain private unless,
+from that version, `inbound-ports` lists them too, and the debug toolbox
+suppresses the production SSH mapping.
+
+## Typed network entries
+
+From `VsockNetworkMinVersion`, `ports` entries may end in `/udp`
+(`"5353:53/udp"`), `cvm-network.inbound-ports` takes `"<port>/udp"` beside TCP
+port numbers (`ParseInboundPorts`), and `networks.<name>.allow` takes
+`tls://host:port`, `tcp://host:port` and `udp://host:port` beside a bare host,
+which is TLS on 443 (`ParseAllow`).
 
 ## Attested boot keys
 

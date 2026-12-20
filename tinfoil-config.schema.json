@@ -251,7 +251,14 @@
 			"properties": {
 				"inbound-ports": {
 					"items": {
-						"type": "integer"
+						"oneOf": [
+							{
+								"type": "integer"
+							},
+							{
+								"type": "string"
+							}
+						]
 					},
 					"type": "array"
 				}

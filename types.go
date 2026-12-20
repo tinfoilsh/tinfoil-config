@@ -52,7 +52,8 @@ type SecurityConfig struct {
 }
 
 type CVMNetworkConfig struct {
-	InboundPorts []int `yaml:"inbound-ports" json:"inbound-ports"`
+	// InboundPorts holds TCP port numbers and "<port>/udp" strings; see ParseInboundPorts.
+	InboundPorts []any `yaml:"inbound-ports" json:"inbound-ports"`
 }
 
 type NetworkSpec struct {

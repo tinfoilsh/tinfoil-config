@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net"
 	"path"
 	"regexp"
 	"slices"
@@ -37,6 +36,10 @@ const (
 	debugDockerSocketBind     = "/run/docker.sock:/var/run/docker.sock"
 	debugManagerSocketBind    = "/run/tinfoil/containers.sock:/run/tinfoil/containers.sock"
 )
+
+// VsockNetworkMinVersion is the first cvm-version whose network runs over vsock: ports need no network, and allow,
+// ports and inbound-ports take typed entries.
+const VsockNetworkMinVersion = "v0.15.11-rc.1"
 
 // reservedHostPorts are the CVM's own listeners: a published port that
 // collides with one would either fail to bind or shadow the shim.
@@ -106,11 +109,7 @@ func Validate(config *Config, options Options) error {
 	if err := ValidateAttestedKeys(config); err != nil {
 		return err
 	}
-	if err := validateProvenanceDisclosure(config); err != nil {
-		return err
-	}
-	_, err = AdminSSH(config)
-	return err
+	return validateProvenanceDisclosure(config)
 }
 
 // validateProvenanceDisclosure requires the config bytes in the attestation
@@ -623,19 +622,30 @@ func validateGPUSelection(index int, selection interface{}, available int) error
 }
 
 func validateNetwork(config *Config) error {
-	for _, port := range config.CVMNetwork.InboundPorts {
-		if port < 1 || port > 65535 {
-			return fmt.Errorf("cvm-network.inbound-ports: %d is not in 1..65535", port)
+	version, _, _ := strings.Cut(config.CVMVersion, "@sha256:")
+	vsock := semver.Compare("v"+strings.TrimPrefix(version, "v"), VsockNetworkMinVersion) >= 0
+	inbound, err := ParseInboundPorts(config.CVMNetwork.InboundPorts)
+	if err != nil {
+		return err
+	}
+	seenInbound := map[int]bool{}
+	for _, port := range inbound {
+		if port.UDP && !vsock {
+			return fmt.Errorf("cvm-network.inbound-ports: UDP port %d requires cvm-version %s or later", port.Port, VsockNetworkMinVersion)
 		}
+		if seenInbound[port.Port] {
+			return fmt.Errorf("cvm-network.inbound-ports: port %d is listed twice", port.Port)
+		}
+		seenInbound[port.Port] = true
 	}
 	for name, spec := range config.Networks {
-		if err := validateNetworkEntry(name, spec); err != nil {
+		if err := validateNetworkEntry(name, spec, vsock); err != nil {
 			return fmt.Errorf("networks.%s: %w", name, err)
 		}
 	}
 	publishedBy := map[int]string{}
 	for index, container := range config.Containers {
-		if err := validateContainerPorts(index, &container, publishedBy); err != nil {
+		if err := validateContainerPorts(index, &container, publishedBy, vsock); err != nil {
 			return err
 		}
 		seen := map[string]bool{}
@@ -660,6 +670,9 @@ func validateNetwork(config *Config) error {
 			return fmt.Errorf("containers[%d] %q: at most one attached network may have egress != closed", index, container.Name)
 		}
 	}
+	if _, err := AdminSSH(config); err != nil {
+		return err
+	}
 	if config.ShimCfg != nil && config.ShimCfg.UpstreamContainer != "" {
 		for _, container := range config.Containers {
 			if container.Name == config.ShimCfg.UpstreamContainer {
@@ -674,7 +687,7 @@ func validateNetwork(config *Config) error {
 // validateContainerPorts checks a container's `ports:` entries against the
 // ports the CVM reserves for itself and against every other container's
 // published ports, recording each claim in publishedBy.
-func validateContainerPorts(index int, container *Container, publishedBy map[int]string) error {
+func validateContainerPorts(index int, container *Container, publishedBy map[int]string, vsock bool) error {
 	mappings, err := ParsePorts(container.Ports)
 	if err != nil {
 		return fmt.Errorf("containers[%d] %q: %v", index, container.Name, err)
@@ -682,10 +695,13 @@ func validateContainerPorts(index int, container *Container, publishedBy map[int
 	if len(mappings) == 0 {
 		return nil
 	}
-	if len(container.Networks) == 0 {
+	if !vsock && len(container.Networks) == 0 {
 		return fmt.Errorf("containers[%d] %q: ports requires an attached network", index, container.Name)
 	}
 	for _, mapping := range mappings {
+		if mapping.UDP && !vsock {
+			return fmt.Errorf("containers[%d] %q: UDP ports require cvm-version %s or later", index, container.Name, VsockNetworkMinVersion)
+		}
 		if reserved, used := reservedHostPorts[mapping.Host]; used {
 			return fmt.Errorf("containers[%d] %q: host port %d is reserved for %s", index, container.Name, mapping.Host, reserved)
 		}
@@ -697,7 +713,7 @@ func validateContainerPorts(index int, container *Container, publishedBy map[int
 	return nil
 }
 
-func validateNetworkEntry(name string, spec *NetworkSpec) error {
+func validateNetworkEntry(name string, spec *NetworkSpec, vsock bool) error {
 	if name == "" {
 		return fmt.Errorf("empty network name")
 	}
@@ -719,18 +735,12 @@ func validateNetworkEntry(name string, spec *NetworkSpec) error {
 	if spec.Egress != "allowlist" && len(spec.Allow) > 0 {
 		return fmt.Errorf("allow: only valid when egress: allowlist (got egress: %s)", spec.Egress)
 	}
-	for index, host := range spec.Allow {
-		if host == "" {
-			return fmt.Errorf("allow[%d] %q: empty entry", index, host)
+	for index, entry := range spec.Allow {
+		if strings.Contains(entry, allowSchemeMark) && !vsock {
+			return fmt.Errorf("allow[%d] %q: typed entries require cvm-version %s or later", index, entry, VsockNetworkMinVersion)
 		}
-		if strings.Contains(host, "*") {
-			return fmt.Errorf("allow[%d] %q: wildcards are reserved for future tinfoil-dns support", index, host)
-		}
-		if net.ParseIP(host) != nil {
-			return fmt.Errorf("allow[%d] %q: IP literals are not allowed; use a hostname", index, host)
-		}
-		if len(host) > maxHostnameLength || !rfc1123HostnamePattern.MatchString(host) {
-			return fmt.Errorf("allow[%d] %q: not a valid DNS hostname", index, host)
+		if _, err := ParseAllow(entry); err != nil {
+			return fmt.Errorf("allow[%d] %q: %w", index, entry, err)
 		}
 	}
 	return nil
