@@ -140,6 +140,7 @@ type Container struct {
 	Image             string            `yaml:"image" json:"image"`
 	Provenance        *Provenance       `yaml:"provenance,omitempty" json:"provenance"`
 	CVMAdmin          bool              `yaml:"cvm_admin,omitempty" json:"cvm_admin"` // Delegates administration of the entire CVM.
+	Nested            bool              `yaml:"nested,omitempty" json:"nested"`       // Root over the container's own namespaces and cgroup, an ordinary user to the CVM.
 	SealRegister      bool              `yaml:"seal_register,omitempty" json:"seal_register"`
 	Attestation       bool              `yaml:"attestation,omitempty" json:"attestation"`
 	Command           []string          `yaml:"command,omitempty" json:"command"`

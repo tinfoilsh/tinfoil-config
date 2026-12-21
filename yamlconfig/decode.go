@@ -237,7 +237,7 @@ type container struct {
 var unsupportedContainerFields = []string{"privileged", "cap_drop", "security_opt"}
 
 var containerFields = []string{
-	"name", "image", "provenance", "cvm_admin", "seal_register", "attestation", "command", "entrypoint",
+	"name", "image", "provenance", "cvm_admin", "nested", "seal_register", "attestation", "command", "entrypoint",
 	"working_dir", "user", "env", "secrets", "models", "keys",
 	"volumes", "persistent_volumes", "devices", "cap_add", "runtime",
 	"networks", "ports", "ipc", "pid", "gpus",

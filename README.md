@@ -119,6 +119,21 @@ Admin containers use declared bridge `networks` and `ports`. Writable layers and
 Docker state are ephemeral across CVM reboot; declared volumes provide persistent
 storage.
 
+## Nested containers
+
+`containers[].nested: true` makes the container's root an administrator of the
+container alone. The container runs in a user namespace of its own: its root
+holds every capability over the container's namespaces, mounts, network stack
+and cgroup, so it can create namespaces and child cgroups for the processes it
+starts. To the rest of the CVM it is an ordinary user: it cannot change the
+CVM's settings, raise its own resource limits, or reach other workloads and
+their secrets.
+
+The profile uses UID/GID 0 and does not combine with `cvm_admin`, `cap_add`,
+`seal_register`, `persistent_volumes` or `runtime`. A nested container reaches
+more of the kernel than an ordinary one, and it can take any address on the
+networks it is attached to; the egress policy of those networks still applies.
+
 ## Direct SSH
 
 Direct SSH requires `cvm-network.inbound-ports` to include 22 and one container
